@@ -1,0 +1,647 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedOwner() {
+      return isVerifiedEmail()
+        && request.auth.token.email == 'destria.one@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner() {
+      return isBootstrappedOwner()
+        || (isVerifiedEmail()
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner'
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true);
+    }
+
+    function isActivePasswordNurse() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'nurse'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true;
+    }
+
+    function isActiveUser() {
+      return (
+        isVerifiedEmail()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+      ) || isActivePasswordNurse();
+    }
+
+    function isWardMember(wardId) {
+      return isOwner()
+        || (isActiveUser()
+          && exists(/databases/$(database)/documents/wards/$(wardId))
+          && (
+            request.auth.uid in get(/databases/$(database)/documents/wards/$(wardId)).data.memberUids
+            || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+          ));
+    }
+
+    function isValidMemberUidList(listVal) {
+      return listVal is list
+        && listVal.size() >= 1
+        && listVal.size() <= 50
+        && listVal[0] is string
+        && listVal[0].size() <= 128;
+    }
+
+    // Validation Blueprints
+    function isValidUserAccount(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'fullName', 'username', 'role', 'position',
+          'active', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'username', 'role', 'position',
+          'active', 'createdBy', 'lastLoginAt', 'inviteId', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 40 && data.username.matches('^[a-zA-Z0-9._\\-]+$')
+        && data.role in ['owner', 'nurse']
+        && data.position in ['Owner / Kepala Unit', 'Kepala Ruangan', 'Kashift', 'Perawat Pelaksana']
+        && data.active is bool
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 80
+        && (!('lastLoginAt' in data) || (data.lastLoginAt is string && data.lastLoginAt.size() <= 64))
+        && (!('inviteId' in data) || isValidId(data.inviteId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNurseInvite(data) {
+      return data.keys().hasAll([
+          'email', 'fullName', 'username', 'position', 'active', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'email', 'fullName', 'username', 'position', 'active', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 40 && data.username.matches('^[a-zA-Z0-9._\\-]+$')
+        && data.position in ['Kepala Ruangan', 'Kashift', 'Perawat Pelaksana']
+        && data.active is bool
+        && data.createdByUid is string && data.createdByUid.size() <= 128 && data.createdByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSessionMap(s) {
+      return s is map
+        && s.keys().hasAll([
+          'date', 'shift', 'kashift', 'perawatPelaksana1', 'perawatPelaksana2',
+          'nextKashift', 'nextPerawatPelaksana1', 'nextPerawatPelaksana2',
+          'startedAt', 'generalWardNote'
+        ])
+        && s.keys().hasOnly([
+          'date', 'shift', 'kashift', 'perawatPelaksana1', 'perawatPelaksana2',
+          'nextKashift', 'nextPerawatPelaksana1', 'nextPerawatPelaksana2',
+          'startedAt', 'generalWardNote'
+        ])
+        && s.date is string && s.date.size() <= 20
+        && s.shift in ['Pagi', 'Sore', 'Malam']
+        && s.kashift is string && s.kashift.size() <= 80
+        && s.perawatPelaksana1 is string && s.perawatPelaksana1.size() <= 80
+        && s.perawatPelaksana2 is string && s.perawatPelaksana2.size() <= 80
+        && s.nextKashift is string && s.nextKashift.size() <= 80
+        && s.nextPerawatPelaksana1 is string && s.nextPerawatPelaksana1.size() <= 80
+        && s.nextPerawatPelaksana2 is string && s.nextPerawatPelaksana2.size() <= 80
+        && s.startedAt is string && s.startedAt.size() <= 64
+        && s.generalWardNote is string && s.generalWardNote.size() <= 2000;
+    }
+
+    function isValidSecurityPolicyMap(p) {
+      return p is map
+        && p.keys().hasAll(['autoLockMinutes', 'defaultPrivacyMask', 'allowNurseExport', 'allowNurseJsonBackup'])
+        && p.keys().hasOnly(['autoLockMinutes', 'defaultPrivacyMask', 'allowNurseExport', 'allowNurseJsonBackup'])
+        && p.autoLockMinutes is int && p.autoLockMinutes in [0, 5, 10, 15, 30, 60]
+        && p.defaultPrivacyMask is bool
+        && p.allowNurseExport is bool
+        && p.allowNurseJsonBackup is bool;
+    }
+
+    function isValidWardMeta(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'name', 'memberUids', 'session', 'securityPolicy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'name', 'memberUids', 'session', 'securityPolicy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && isValidMemberUidList(data.memberUids)
+        && isValidSessionMap(data.session)
+        && isValidSecurityPolicyMap(data.securityPolicy)
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHandoverMap(h) {
+      return h is map
+        && h.keys().hasAll(['verified', 'verifiedBy', 'verifiedAt', 'shiftVerified', 'receiverNote'])
+        && h.keys().hasOnly(['verified', 'verifiedBy', 'verifiedAt', 'shiftVerified', 'receiverNote'])
+        && h.verified is bool
+        && h.verifiedBy is string && h.verifiedBy.size() <= 80
+        && h.verifiedAt is string && h.verifiedAt.size() <= 64
+        && h.shiftVerified in ['Pagi', 'Sore', 'Malam']
+        && h.receiverNote is string && h.receiverNote.size() <= 1000;
+    }
+
+    function isValidWardBed(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'memberUids', 'bedNumber', 'bedCode', 'roomLabel', 'roomType',
+          'roomBedSlot', 'team', 'occupied', 'patient', 'handover', 'lastModifiedAt',
+          'lastModifiedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'memberUids', 'bedNumber', 'bedCode', 'roomLabel', 'roomType',
+          'roomBedSlot', 'team', 'occupied', 'patient', 'handover', 'lastModifiedAt',
+          'lastModifiedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isValidMemberUidList(data.memberUids)
+        && data.bedNumber is int && data.bedNumber >= 1 && data.bedNumber <= 33
+        && data.bedCode is string && data.bedCode.size() <= 24
+        && data.roomLabel is string && data.roomLabel.size() <= 32
+        && data.roomType in ['Reguler', 'VIP']
+        && data.roomBedSlot is string && data.roomBedSlot.size() <= 24
+        && data.team in ['Tim A', 'Tim B', 'Tim C']
+        && data.occupied is bool
+        && (data.patient == null || data.patient is map)
+        && isValidHandoverMap(data.handover)
+        && data.lastModifiedAt is string && data.lastModifiedAt.size() <= 64
+        && data.lastModifiedBy is string && data.lastModifiedBy.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWardStaff(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'username', 'fullName', 'role', 'position',
+          'passwordSalt', 'passwordHash', 'active', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'username', 'fullName', 'role', 'position',
+          'passwordSalt', 'passwordHash', 'active', 'authUid', 'createdBy', 'lastLoginAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 40 && data.username.matches('^[a-zA-Z0-9._\\-]+$')
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80
+        && data.role in ['owner', 'nurse']
+        && data.position in ['Owner / Kepala Unit', 'Kepala Ruangan', 'Kashift', 'Perawat Pelaksana']
+        && data.passwordSalt is string && data.passwordSalt.size() >= 16 && data.passwordSalt.size() <= 128
+        && data.passwordHash is string && data.passwordHash.size() >= 32 && data.passwordHash.size() <= 256
+        && data.active is bool
+        && (!('authUid' in data) || isValidId(data.authUid))
+        && data.createdBy is string && data.createdBy.size() <= 80
+        && (!('lastLoginAt' in data) || (data.lastLoginAt is string && data.lastLoginAt.size() <= 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPatientMovement(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'memberUids', 'id', 'date', 'type', 'bedCode', 'roomLabel',
+          'patientName', 'mrn', 'note', 'shift', 'recordedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'memberUids', 'id', 'date', 'type', 'bedCode', 'roomLabel',
+          'patientName', 'mrn', 'diagnosis', 'dpjp', 'note', 'shift', 'recordedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isValidMemberUidList(data.memberUids)
+        && isValidId(data.id)
+        && data.date is string && data.date.size() <= 20
+        && data.type in ['MRS', 'KRS']
+        && data.bedCode is string && data.bedCode.size() <= 24
+        && data.roomLabel is string && data.roomLabel.size() <= 32
+        && data.patientName is string && data.patientName.size() <= 120
+        && data.mrn is string && data.mrn.size() <= 40
+        && (!('diagnosis' in data) || (data.diagnosis is string && data.diagnosis.size() <= 300))
+        && (!('dpjp' in data) || (data.dpjp is string && data.dpjp.size() <= 120))
+        && data.note is string && data.note.size() <= 300
+        && data.shift in ['Pagi', 'Sore', 'Malam']
+        && data.recordedAt is string && data.recordedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHandoverArchive(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'memberUids', 'id', 'date', 'shift', 'completedAt',
+          'totalOccupied', 'totalVerified', 'criticalCount', 'observationCount',
+          'generalWardNote', 'bedSnapshots', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'memberUids', 'id', 'date', 'shift',
+          'kashift', 'perawatPelaksana1', 'perawatPelaksana2',
+          'nextKashift', 'nextPerawatPelaksana1', 'nextPerawatPelaksana2',
+          'completedAt', 'totalOccupied', 'totalVerified', 'criticalCount',
+          'observationCount', 'pendingTaskCount', 'mrsCount', 'krsCount',
+          'generalWardNote', 'bedSnapshots', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isValidMemberUidList(data.memberUids)
+        && isValidId(data.id)
+        && data.date is string && data.date.size() <= 20
+        && data.shift in ['Pagi', 'Sore', 'Malam']
+        && (!('kashift' in data) || (data.kashift is string && data.kashift.size() <= 80))
+        && (!('perawatPelaksana1' in data) || (data.perawatPelaksana1 is string && data.perawatPelaksana1.size() <= 80))
+        && (!('perawatPelaksana2' in data) || (data.perawatPelaksana2 is string && data.perawatPelaksana2.size() <= 80))
+        && (!('nextKashift' in data) || (data.nextKashift is string && data.nextKashift.size() <= 80))
+        && (!('nextPerawatPelaksana1' in data) || (data.nextPerawatPelaksana1 is string && data.nextPerawatPelaksana1.size() <= 80))
+        && (!('nextPerawatPelaksana2' in data) || (data.nextPerawatPelaksana2 is string && data.nextPerawatPelaksana2.size() <= 80))
+        && data.completedAt is string && data.completedAt.size() <= 64
+        && data.totalOccupied is int && data.totalOccupied >= 0 && data.totalOccupied <= 33
+        && data.totalVerified is int && data.totalVerified >= 0 && data.totalVerified <= 33
+        && data.criticalCount is int && data.criticalCount >= 0 && data.criticalCount <= 33
+        && data.observationCount is int && data.observationCount >= 0 && data.observationCount <= 33
+        && (!('pendingTaskCount' in data) || (data.pendingTaskCount is int && data.pendingTaskCount >= 0))
+        && (!('mrsCount' in data) || (data.mrsCount is int && data.mrsCount >= 0))
+        && (!('krsCount' in data) || (data.krsCount is int && data.krsCount >= 0))
+        && data.generalWardNote is string && data.generalWardNote.size() <= 2000
+        && data.bedSnapshots is list && data.bedSnapshots.size() <= 33
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'actorUid', 'id', 'timestamp', 'actorUsername',
+          'actorName', 'actorRole', 'action', 'detail', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'actorUid', 'id', 'timestamp', 'actorUsername',
+          'actorName', 'actorRole', 'action', 'detail', 'status', 'createdAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.actorUid is string && data.actorUid == request.auth.uid
+        && isValidId(data.id)
+        && data.timestamp is string && data.timestamp.size() <= 64
+        && data.actorUsername is string && data.actorUsername.size() <= 80
+        && data.actorName is string && data.actorName.size() <= 80
+        && data.actorRole is string && data.actorRole.size() <= 80
+        && data.action is string && data.action.size() <= 64
+        && data.detail is string && data.detail.size() <= 300
+        && data.status in ['success', 'denied']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMasterDokter(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'memberUids', 'id', 'doctorCode', 'fullName', 'specialty',
+          'status', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'memberUids', 'id', 'doctorCode', 'fullName', 'specialty',
+          'status', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidMemberUidList(data.memberUids)
+        && isValidId(data.id)
+        && data.doctorCode is string && data.doctorCode.size() >= 3 && data.doctorCode.size() <= 24 && data.doctorCode.matches('^[a-zA-Z0-9._\\-]+$')
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.specialty is string && data.specialty.size() >= 1 && data.specialty.size() <= 120
+        && data.status in ['Aktif', 'Tidak Aktif']
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Connection check document
+    match /test/{docId} {
+      allow get: if isValidId(docId) && isSignedIn();
+    }
+
+    // Users collection (PII isolated to self or Owner)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (
+        (isVerifiedEmail() && (isOwner() || request.auth.uid == userId))
+        || (isActivePasswordNurse() && request.auth.uid == userId)
+      );
+      allow list: if isBootstrappedOwner();
+
+      allow create: if isValidId(userId)
+        && isVerifiedEmail()
+        && isValidUserAccount(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().uid == userId
+        && (
+          (isBootstrappedOwner() && userId == request.auth.uid && incoming().role == 'owner' && incoming().active == true)
+          || isOwner()
+          || (
+            userId == request.auth.uid
+            && incoming().email == request.auth.token.email
+            && incoming().role == 'nurse'
+            && (
+              (
+                'inviteId' in incoming()
+                && exists(/databases/$(database)/documents/invites/$(incoming().inviteId))
+                && get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.email == request.auth.token.email
+                && get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.active == true
+                && incoming().active == true
+                && incoming().position == get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.position
+              )
+              || incoming().active == false
+            )
+          )
+        );
+
+      allow update: if isValidId(userId)
+        && (isVerifiedEmail() || isActivePasswordNurse())
+        && isValidUserAccount(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'username', 'position', 'active', 'lastLoginAt', 'updatedAt']))
+          || (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['lastLoginAt', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(userId) && isOwner() && existing().role != 'owner';
+    }
+
+    // Pre-authorized nurse invites (managed by Owner)
+    match /invites/{inviteId} {
+      allow get: if isValidId(inviteId) && isVerifiedEmail() && (isOwner() || existing().email == request.auth.token.email);
+      allow list: if isVerifiedEmail() && (isBootstrappedOwner() || existing().email == request.auth.token.email);
+
+      allow create: if isValidId(inviteId)
+        && isOwner()
+        && isValidNurseInvite(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(inviteId)
+        && isOwner()
+        && isValidNurseInvite(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'username', 'position', 'active', 'updatedAt']);
+
+      allow delete: if isValidId(inviteId) && isOwner();
+    }
+
+    // Ward master document
+    match /wards/{wardId} {
+      allow get: if isValidId(wardId) && isWardMember(wardId);
+      allow list: if isSignedIn() && (isBootstrappedOwner() || existing().ownerUid == request.auth.uid || request.auth.uid in existing().memberUids);
+
+      allow create: if isValidId(wardId)
+        && isOwner()
+        && isValidWardMeta(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && request.auth.uid in incoming().memberUids
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(wardId)
+        && isWardMember(wardId)
+        && isValidWardMeta(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'memberUids', 'session', 'securityPolicy', 'updatedBy', 'updatedAt']))
+          || (isActiveUser() && incoming().diff(existing()).affectedKeys().hasOnly(['session', 'updatedBy', 'updatedAt']))
+          || (
+            isActiveUser()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+            && request.auth.uid in incoming().memberUids
+            && incoming().memberUids.hasAll(existing().memberUids)
+            && incoming().memberUids.size() <= existing().memberUids.size() + 1
+          )
+        );
+
+      allow delete: if false;
+
+      // 33 Beds subcollection
+      match /beds/{bedId} {
+        allow get: if isValidId(wardId) && isValidId(bedId) && isWardMember(wardId);
+        allow list: if isSignedIn() && (isBootstrappedOwner() || existing().ownerUid == request.auth.uid || request.auth.uid in existing().memberUids);
+
+        allow create: if isValidId(wardId)
+          && isValidId(bedId)
+          && isOwner()
+          && exists(/databases/$(database)/documents/wards/$(wardId))
+          && isValidWardBed(incoming())
+          && incoming().ownerUid == get(/databases/$(database)/documents/wards/$(wardId)).data.ownerUid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(wardId)
+          && isValidId(bedId)
+          && isWardMember(wardId)
+          && isValidWardBed(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().bedNumber == existing().bedNumber
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'occupied', 'patient', 'handover', 'lastModifiedAt', 'lastModifiedBy', 'updatedAt']))
+            || (isActiveUser() && incoming().diff(existing()).affectedKeys().hasOnly(['occupied', 'patient', 'handover', 'lastModifiedAt', 'lastModifiedBy', 'updatedAt']))
+          );
+
+        allow delete: if false;
+      }
+
+      // Ward staff credentials (managed by Owner; self-linked password nurses can update own hash/lastLoginAt)
+      match /staff/{staffId} {
+        allow get: if isValidId(wardId) && isValidId(staffId) && (
+          isOwner()
+          || (isActivePasswordNurse() && 'authUid' in existing() && existing().authUid == request.auth.uid)
+        );
+        allow list: if isBootstrappedOwner()
+          || (isVerifiedEmail() && existing().ownerUid == request.auth.uid)
+          || (isSignedIn() && 'authUid' in existing() && existing().authUid == request.auth.uid);
+
+        allow create: if isValidId(wardId)
+          && isValidId(staffId)
+          && isOwner()
+          && exists(/databases/$(database)/documents/wards/$(wardId))
+          && isValidWardStaff(incoming())
+          && incoming().ownerUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(wardId)
+          && isValidId(staffId)
+          && isValidWardStaff(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isOwner() && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'position', 'active', 'passwordSalt', 'passwordHash', 'authUid', 'lastLoginAt', 'updatedAt'
+            ]))
+            || (
+              isActivePasswordNurse()
+              && 'authUid' in existing()
+              && existing().authUid == request.auth.uid
+              && existing().active == true
+              && incoming().username == existing().username
+              && incoming().fullName == existing().fullName
+              && incoming().role == existing().role
+              && incoming().position == existing().position
+              && incoming().active == existing().active
+              && incoming().authUid == existing().authUid
+              && incoming().createdBy == existing().createdBy
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'passwordSalt', 'passwordHash', 'lastLoginAt', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(wardId) && isValidId(staffId) && isOwner() && existing().role != 'owner';
+      }
+
+      // Patient movements (MRS / KRS)
+      match /movements/{movementId} {
+        allow get: if isValidId(wardId) && isValidId(movementId) && isWardMember(wardId);
+        allow list: if isSignedIn() && (isBootstrappedOwner() || existing().ownerUid == request.auth.uid || request.auth.uid in existing().memberUids);
+
+        allow create: if isValidId(wardId)
+          && isValidId(movementId)
+          && isWardMember(wardId)
+          && exists(/databases/$(database)/documents/wards/$(wardId))
+          && isValidPatientMovement(incoming())
+          && incoming().ownerUid == get(/databases/$(database)/documents/wards/$(wardId)).data.ownerUid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(wardId)
+          && isValidId(movementId)
+          && isWardMember(wardId)
+          && isValidPatientMovement(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isOwner() && incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberUids', 'date', 'patientName', 'mrn', 'diagnosis', 'dpjp', 'note', 'updatedAt'
+            ]))
+            || (isActiveUser() && incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'patientName', 'mrn', 'diagnosis', 'dpjp', 'note', 'updatedAt'
+            ]))
+          );
+
+        allow delete: if isValidId(wardId) && isValidId(movementId) && isWardMember(wardId);
+      }
+
+      // Shift handover archives
+      match /history/{historyId} {
+        allow get: if isValidId(wardId) && isValidId(historyId) && isWardMember(wardId);
+        allow list: if isSignedIn() && (isBootstrappedOwner() || existing().ownerUid == request.auth.uid || request.auth.uid in existing().memberUids);
+
+        allow create: if isValidId(wardId)
+          && isValidId(historyId)
+          && isWardMember(wardId)
+          && exists(/databases/$(database)/documents/wards/$(wardId))
+          && isValidHandoverArchive(incoming())
+          && incoming().ownerUid == get(/databases/$(database)/documents/wards/$(wardId)).data.ownerUid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(wardId)
+          && isValidId(historyId)
+          && isOwner()
+          && isValidHandoverArchive(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // MASTER_DOKTER subcollection
+      match /masterDokter/{doctorId} {
+        allow get: if isValidId(wardId) && isValidId(doctorId) && isWardMember(wardId);
+        allow list: if isSignedIn() && (isBootstrappedOwner() || existing().ownerUid == request.auth.uid || request.auth.uid in existing().memberUids);
+
+        allow create: if isValidId(wardId)
+          && isValidId(doctorId)
+          && isOwner()
+          && exists(/databases/$(database)/documents/wards/$(wardId))
+          && isValidMasterDokter(incoming())
+          && incoming().id == doctorId
+          && incoming().ownerUid == get(/databases/$(database)/documents/wards/$(wardId)).data.ownerUid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(wardId)
+          && isValidId(doctorId)
+          && isOwner()
+          && isValidMasterDokter(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().doctorCode == existing().doctorCode
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'memberUids', 'fullName', 'specialty', 'status', 'updatedBy', 'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+
+      // Security & Clinical Audit Logs (Owner read-only after creation)
+      match /auditLogs/{logId} {
+        allow get: if isValidId(wardId) && isValidId(logId) && isOwner();
+        allow list: if isBootstrappedOwner() || (isVerifiedEmail() && existing().ownerUid == request.auth.uid);
+
+        allow create: if isValidId(wardId)
+          && isValidId(logId)
+          && isWardMember(wardId)
+          && exists(/databases/$(database)/documents/wards/$(wardId))
+          && isValidAuditLog(incoming())
+          && incoming().ownerUid == get(/databases/$(database)/documents/wards/$(wardId)).data.ownerUid
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

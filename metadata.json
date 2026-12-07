@@ -1,0 +1,8 @@
+{
+  "name": "Remix Handover Ruangan Sakura",
+  "description": "Aplikasi serah terima (handover) SBAR perawat untuk 33 tempat tidur Ruangan Sakura yang terstruktur, cepat, dan minim kesalahan data.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,719 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Akun pengguna terverifikasi Google (Owner atau Perawat Ruangan Sakura) dengan kontrol peran.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "UID Firebase Auth pengguna.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Alamat email Google terverifikasi.",
+          "maxLength": 160
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Nama lengkap perawat atau Owner.",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "username": {
+          "type": "string",
+          "description": "Username identifikasi petugas.",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9._-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "nurse"],
+          "description": "Peran akses utama dalam aplikasi."
+        },
+        "position": {
+          "type": "string",
+          "enum": ["Owner / Kepala Unit", "Kepala Ruangan", "Kashift", "Perawat Pelaksana"],
+          "description": "Jabatan klinis pada Ruangan Sakura."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Status aktif akun."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Pengguna atau sistem pembuat akun.",
+          "maxLength": 80
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "description": "Waktu login terakhir (ISO string).",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembuatan dokumen."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan terakhir."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "fullName",
+        "username",
+        "role",
+        "position",
+        "active",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NurseInvite": {
+      "title": "NurseInvite",
+      "description": "Pra-otorisasi email Google perawat yang dibuat oleh Owner.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9._-]+$"
+        },
+        "position": {
+          "type": "string",
+          "enum": ["Kepala Ruangan", "Kashift", "Perawat Pelaksana"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "email",
+        "fullName",
+        "username",
+        "position",
+        "active",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WardMeta": {
+      "title": "WardMeta",
+      "description": "Konfigurasi induk Ruangan Sakura meliputi sesi sif berjalan, kebijakan keamanan, dan daftar UID anggota aktif.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Daftar UID anggota aktif yang diotorisasi Owner (maksimal 50)."
+        },
+        "session": {
+          "type": "object",
+          "description": "Informasi sif berjalan (tanggal, sif, kashift, perawat pelaksana, catatan)."
+        },
+        "securityPolicy": {
+          "type": "object",
+          "description": "Kebijakan keamanan ruang jaga (autoLockMinutes, defaultPrivacyMask, allowNurseExport, allowNurseJsonBackup)."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "name",
+        "memberUids",
+        "session",
+        "securityPolicy",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WardBed": {
+      "title": "WardBed",
+      "description": "Status tempat tidur (1..33), data pasien SBAR/TTV, dan verifikasi operan.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "bedNumber": {
+          "type": "integer"
+        },
+        "bedCode": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "roomLabel": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "roomType": {
+          "type": "string",
+          "enum": ["Reguler", "VIP"]
+        },
+        "roomBedSlot": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "team": {
+          "type": "string",
+          "enum": ["Tim A", "Tim B", "Tim C"]
+        },
+        "occupied": {
+          "type": "boolean"
+        },
+        "patient": {
+          "type": "object"
+        },
+        "handover": {
+          "type": "object"
+        },
+        "lastModifiedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "lastModifiedBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "bedNumber",
+        "bedCode",
+        "roomLabel",
+        "roomType",
+        "roomBedSlot",
+        "team",
+        "occupied",
+        "handover",
+        "lastModifiedAt",
+        "lastModifiedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WardStaff": {
+      "title": "WardStaff",
+      "description": "Akun petugas jaga Ruangan Sakura untuk login sif pada perangkat ruangan.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9._-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "nurse"]
+        },
+        "position": {
+          "type": "string",
+          "enum": ["Owner / Kepala Unit", "Kepala Ruangan", "Kashift", "Perawat Pelaksana"]
+        },
+        "passwordSalt": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "passwordHash": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "authUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "username",
+        "fullName",
+        "role",
+        "position",
+        "passwordSalt",
+        "passwordHash",
+        "active",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PatientMovement": {
+      "title": "PatientMovement",
+      "description": "Catatan mutasi pasien masuk (MRS) dan keluar (KRS) harian.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "memberUids": {
+          "type": "array"
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "type": {
+          "type": "string",
+          "enum": ["MRS", "KRS"]
+        },
+        "bedCode": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "roomLabel": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "patientName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "mrn": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "diagnosis": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "dpjp": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "shift": {
+          "type": "string",
+          "enum": ["Pagi", "Sore", "Malam"]
+        },
+        "recordedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "memberUids",
+        "id",
+        "date",
+        "type",
+        "bedCode",
+        "roomLabel",
+        "patientName",
+        "mrn",
+        "note",
+        "shift",
+        "recordedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HandoverArchive": {
+      "title": "HandoverArchive",
+      "description": "Arsip serah terima sif yang telah ditutup.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "memberUids": {
+          "type": "array"
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "shift": {
+          "type": "string",
+          "enum": ["Pagi", "Sore", "Malam"]
+        },
+        "kashift": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "perawatPelaksana1": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "perawatPelaksana2": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "nextKashift": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "nextPerawatPelaksana1": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "nextPerawatPelaksana2": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "completedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "totalOccupied": {
+          "type": "integer"
+        },
+        "totalVerified": {
+          "type": "integer"
+        },
+        "criticalCount": {
+          "type": "integer"
+        },
+        "observationCount": {
+          "type": "integer"
+        },
+        "pendingTaskCount": {
+          "type": "integer"
+        },
+        "mrsCount": {
+          "type": "integer"
+        },
+        "krsCount": {
+          "type": "integer"
+        },
+        "generalWardNote": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "bedSnapshots": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "memberUids",
+        "id",
+        "date",
+        "shift",
+        "completedAt",
+        "totalOccupied",
+        "totalVerified",
+        "criticalCount",
+        "observationCount",
+        "generalWardNote",
+        "bedSnapshots",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Log audit akses dan perubahan data klinis/keamanan.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "timestamp": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "actorUsername": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "actorName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "actorRole": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["success", "denied"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "actorUid",
+        "id",
+        "timestamp",
+        "actorUsername",
+        "actorName",
+        "actorRole",
+        "action",
+        "detail",
+        "status",
+        "createdAt"
+      ]
+    },
+    "MasterDokter": {
+      "title": "MasterDokter",
+      "description": "Database MASTER_DOKTER untuk autocomplete DPJP Utama, Konsulan, dan Rawat Bersama.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Daftar UID anggota aktif yang dapat membaca MASTER_DOKTER (maksimal 50)."
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "doctorCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9._-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "specialty": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Aktif", "Tidak Aktif"]
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "memberUids",
+        "id",
+        "doctorCode",
+        "fullName",
+        "specialty",
+        "status",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConnectionTest": {
+      "title": "ConnectionTest",
+      "description": "Dokumen uji koneksi Firestore.",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Profil akun Google terverifikasi untuk Owner dan Perawat."
+    },
+    "/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/NurseInvite" },
+      "description": "Daftar undangan/otorisasi email Google perawat yang dibuat Owner."
+    },
+    "/wards/{wardId}": {
+      "schema": { "$ref": "#/entities/WardMeta" },
+      "description": "Dokumen induk Ruangan Sakura (sesi sif & kebijakan keamanan)."
+    },
+    "/wards/{wardId}/beds/{bedId}": {
+      "schema": { "$ref": "#/entities/WardBed" },
+      "description": "33 tempat tidur Ruangan Sakura beserta data SBAR pasien."
+    },
+    "/wards/{wardId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/WardStaff" },
+      "description": "Akun petugas jaga untuk login sif pada perangkat ruangan."
+    },
+    "/wards/{wardId}/movements/{movementId}": {
+      "schema": { "$ref": "#/entities/PatientMovement" },
+      "description": "Log mutasi pasien masuk (MRS) dan keluar (KRS)."
+    },
+    "/wards/{wardId}/history/{historyId}": {
+      "schema": { "$ref": "#/entities/HandoverArchive" },
+      "description": "Arsip penutupan sif operan."
+    },
+    "/wards/{wardId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Log audit aktivitas keamanan dan akses."
+    },
+    "/wards/{wardId}/masterDokter/{doctorId}": {
+      "schema": { "$ref": "#/entities/MasterDokter" },
+      "description": "Database MASTER_DOKTER untuk pencarian dinamis DPJP, Konsulan, dan Rawat Bersama."
+    },
+    "/test/{docId}": {
+      "schema": { "$ref": "#/entities/ConnectionTest" },
+      "description": "Dokumen pembacaan uji koneksi awal Firestore."
+    }
+  }
+}
